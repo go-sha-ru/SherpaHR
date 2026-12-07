@@ -61,7 +61,8 @@ final class Application
         if (preg_match('#^/api/projects/(\d+)/tasks$#', $path, $match)) {
             $project = $this->project((int) $match[1]);
             if ($method === 'GET') {
-                $this->respond($this->all('SELECT t.* FROM tasks t JOIN users u ON u.id=t.assignee_id WHERE t.project_id=? ORDER BY t.id', [$project['id']]));
+                // LEFT JOIN: tasks without an assignee must stay in the list.
+                $this->respond($this->all('SELECT t.* FROM tasks t LEFT JOIN users u ON u.id=t.assignee_id WHERE t.project_id=? ORDER BY t.id', [$project['id']]));
                 return;
             }
             if ($method === 'POST') {
@@ -98,14 +99,96 @@ final class Application
                 return;
             }
         }
+        if ($method === 'GET' && $path === '/api/attention') {
+            $this->respond($this->attention());
+            return;
+        }
         if ($method === 'POST' && preg_match('#^/api/tasks/(\d+)/comments$#', $path, $match)) {
             $task = $this->task((int) $match[1]);
-            $this->writable($this->project($task['project_id']));
+            $project = $this->project($task['project_id']);
+            $this->writable($project);
             $data = $this->input();
-            $this->text($data['body'] ?? null, 'Комментарий', 5000, true);
-            throw new ApiError('Добавление комментариев пока не реализовано', 501);
+            $body = $this->text($data['body'] ?? null, 'Комментарий', 5000, true);
+            $stmt = $this->db->prepare('INSERT INTO comments (task_id, user_id, body, created_at) VALUES (?,?,?,?)');
+            $stmt->execute([$task['id'], $this->userId, $body, gmdate('Y-m-d\TH:i:s\Z')]);
+            $this->respond($this->comment((int) $this->db->lastInsertId()), 201);
+            return;
         }
         throw new ApiError('Маршрут не найден', 404);
+    }
+
+    private function comment(int $id): array|false
+    {
+        return $this->one('SELECT c.*, u.name AS author FROM comments c JOIN users u ON u.id=c.user_id WHERE c.id=?', [$id]);
+    }
+
+    /**
+     * Tasks from the current user's active projects that likely need attention.
+     * Reasons: blocked status, overdue deadline, no assignee, or an unanswered
+     * help request in the discussion (a comment matching /помо/ from a team
+     * member that the project owner has not replied to). Heuristic by design:
+     * the product has no formal escalation process.
+     */
+    private function attention(): array
+    {
+        $projects = $this->all('SELECT p.* FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.user_id=? AND p.archived=0', [$this->userId]);
+        if (!$projects) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($projects), '?'));
+        $tasks = $this->all("SELECT t.*, p.name AS project_name FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.project_id IN ($placeholders) ORDER BY t.id", array_column($projects, 'id'));
+        if (!$tasks) {
+            return [];
+        }
+        $now = gmdate('Y-m-d\TH:i:s\Z');
+        $taskIds = array_column($tasks, 'id');
+        $marks = implode(',', array_fill(0, count($taskIds), '?'));
+        $comments = $this->all("SELECT c.*, u.name AS author FROM comments c JOIN users u ON u.id=c.user_id WHERE c.task_id IN ($marks) ORDER BY c.task_id, c.id", $taskIds);
+        $byTask = [];
+        foreach ($comments as $comment) {
+            $byTask[$comment['task_id']][] = $comment;
+        }
+        $owners = [];
+        foreach ($projects as $project) {
+            $owners[(int) $project['id']] = (int) $project['owner_id'];
+        }
+        $items = [];
+        foreach ($tasks as $task) {
+            $reasons = [];
+            if ($task['status'] === 'blocked') {
+                $reasons[] = 'blocked';
+            }
+            if ($task['status'] !== 'done' && $task['due_at'] !== null && $task['due_at'] < $now) {
+                $reasons[] = 'overdue';
+            }
+            if ($task['status'] !== 'done' && $task['assignee_id'] === null) {
+                $reasons[] = 'unassigned';
+            }
+            $discussion = $byTask[(int) $task['id']] ?? [];
+            $lastHelp = null;
+            $ownerReplied = false;
+            foreach ($discussion as $comment) {
+                if ((int) $comment['user_id'] === $owners[(int) $task['project_id']]) {
+                    $ownerReplied = true;
+                } elseif (mb_stripos($comment['body'], 'помо') !== false) {
+                    $lastHelp = $comment;
+                    $ownerReplied = false;
+                }
+            }
+            if ($lastHelp !== null && !$ownerReplied) {
+                $reasons[] = 'help_request';
+            }
+            if (!$reasons) {
+                continue;
+            }
+            $item = $task;
+            $item['reasons'] = $reasons;
+            $last = $discussion ? end($discussion) : false;
+            $item['last_comment'] = $last === false ? null : ['author' => $last['author'], 'body' => $last['body'], 'created_at' => $last['created_at']];
+            $items[] = $item;
+        }
+        usort($items, fn(array $a, array $b) => count($b['reasons']) <=> count($a['reasons']) ?: strcmp($b['updated_at'], $a['updated_at']));
+        return $items;
     }
 
     private function validateTask(array $data, int $projectId, bool $partial): array

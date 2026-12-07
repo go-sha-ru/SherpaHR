@@ -20,6 +20,23 @@
   <main>
     @if (error()) { <div role="alert" class="alert error">{{error()}}</div> }
     @if (notice()) { <div role="status" class="alert success">{{notice()}}</div> }
+    @if (attention().length) {
+      <section class="attention" aria-label="Требует внимания">
+        <div class="attention-heading"><h2>Требует внимания <span>{{attention().length}}</span></h2>
+          <p class="muted">Задачи из ваших активных проектов, где, возможно, нужно ваше вмешательство. Эвристика: блокировка, просрочка, отсутствие исполнителя или просьба о помощи без ответа руководителя.</p>
+        </div>
+        <ul>
+          @for (item of attention(); track item.id) {
+            <li><button class="attention-item" (click)="openAttention(item)">
+              <span class="attention-meta">{{item.project_name}} · #{{item.id}} · {{statusLabel(item.status)}}</span>
+              <span class="attention-title">{{item.title}}</span>
+              <span class="attention-reasons">@for (r of item.reasons; track r) { <span class="chip" [class]="'chip ' + r">{{reasonLabels[r]}}</span> }</span>
+              @if (item.last_comment) { <span class="attention-comment muted">{{item.last_comment.author}}: {{item.last_comment.body}}</span> }
+            </button></li>
+          }
+        </ul>
+      </section>
+    }
     @if (project(); as p) {
       <div class="breadcrumb">Проекты <span>/</span> {{p.archived ? 'Архив' : 'Рабочее пространство'}}</div>
       <div class="page-heading"><div><h1>{{p.name}}</h1><p>{{p.description}}</p></div>

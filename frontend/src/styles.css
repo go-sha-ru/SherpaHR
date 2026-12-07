@@ -294,6 +294,91 @@ tr:last-child td {
   background:#eaf5ed;
   color:#386e47;
 }
+.attention {
+  border:1px solid #e8d9c2;
+  border-radius:9px;
+  background:#fffaf2;
+  margin-bottom:26px;
+  overflow:hidden;
+}
+.attention-heading {
+  padding:16px 20px 10px;
+}
+.attention-heading p {
+  margin:8px 0 0;
+  font-size:11px;
+  line-height:1.6;
+}
+.attention ul {
+  list-style:none;
+  margin:0;
+  padding:0;
+}
+.attention li {
+  border-top:1px solid #f0e6d6;
+}
+.attention-item {
+  display:block;
+  width:100%;
+  text-align:left;
+  border:0;
+  border-radius:0;
+  background:none;
+  padding:12px 20px;
+}
+.attention-item:hover:not(:disabled) {
+  background:#fdf3e3;
+}
+.attention-meta {
+  display:block;
+  font-size:11px;
+  color:#8a7a5c;
+}
+.attention-title {
+  display:block;
+  font-weight:600;
+  font-size:13px;
+  margin:4px 0 6px;
+}
+.attention-item:hover:not(:disabled) .attention-title {
+  color:#1f7048;
+  text-decoration:underline;
+}
+.attention-reasons {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.chip {
+  display:inline-block;
+  font-size:11px;
+  padding:3px 8px;
+  border-radius:12px;
+  background:#eef1f4;
+  color:#596671;
+}
+.chip.blocked,.chip.overdue {
+  background:#fff0e6;
+  color:#9a4d17;
+}
+.chip.help_request {
+  background:#fdeaea;
+  color:#983c30;
+}
+.chip.unassigned {
+  background:#eaf2fc;
+  color:#34679c;
+}
+.attention-comment {
+  display:block;
+  font-size:11px;
+  margin-top:8px;
+  line-height:1.5;
+  overflow:hidden;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+}
 .footnote {
   color:#919ba3;
   font-size:11px;

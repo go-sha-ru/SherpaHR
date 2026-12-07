@@ -113,6 +113,21 @@ try {
     check(count($response['data']) === 6, 'initialization does not duplicate or reset data');
     check(request('GET', '/api/tasks/9999')[0] === 404, 'missing task returns 404');
     check(request('GET', '/api/unknown')[0] === 404, 'unknown route returns 404');
+    [$status, $response] = request('GET', '/api/attention');
+    check($status === 200, 'attention overview loads');
+    $byId = array_column($response['data'], null, 'id');
+    check(isset($byId[1]) && in_array('blocked', $byId[1]['reasons'], true), 'blocked task flagged for attention');
+    check(isset($byId[2]) && in_array('overdue', $byId[2]['reasons'], true), 'overdue task flagged for attention');
+    check(isset($byId[7]) && in_array('unassigned', $byId[7]['reasons'], true) && in_array('help_request', $byId[7]['reasons'], true), 'unassigned task with unanswered help request flagged');
+    check(!isset($byId[10]), 'archived project is excluded from attention');
+    check(!isset($byId[11]), 'hidden project is excluded from attention');
+    check(!isset($byId[3]), 'completed task without problems is not flagged');
+    check(request('POST', '/api/tasks/7/comments', ['body' => 'Владелец справочника — команда поддержки.'], 1)[0] === 201, 'owner can answer in discussion');
+    [$status, $response] = request('GET', '/api/attention');
+    $byId = array_column($response['data'], null, 'id');
+    check(!in_array('help_request', $byId[7]['reasons'] ?? [], true), 'owner reply clears the help request flag');
+    [$status, $response] = request('GET', '/api/attention', null, 2);
+    check($status === 200 && !isset(array_column($response['data'], null, 'id')[11]), 'Boris attention excludes hidden projects');
     echo "PASS: $count API checks\n";
 } catch (Throwable $error) {
     fwrite(STDERR, $error->getMessage() . PHP_EOL . file_get_contents($directory . '/server.log'));

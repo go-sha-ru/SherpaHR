@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from './api';
-import { Comment, Context, Project, Task, TaskDetail, TaskStatus } from './models';
+import { AttentionItem, AttentionReason, Comment, Context, Project, Task, TaskDetail, TaskStatus } from './models';
 
 @Component({
   selector: 'app-root',
@@ -16,6 +16,7 @@ export class AppComponent {
   projects = signal<Project[]>([]);
   project = signal<Project | null>(null);
   tasks = signal<Task[]>([]);
+  attention = signal<AttentionItem[]>([]);
   detail = signal<TaskDetail | null>(null);
   loading = signal(false);
   saving = signal(false);
@@ -32,6 +33,10 @@ export class AppComponent {
     { value: 'open', label: 'Открыта' }, { value: 'in_progress', label: 'В работе' },
     { value: 'blocked', label: 'Заблокирована' }, { value: 'done', label: 'Готово' },
   ];
+  readonly reasonLabels: Record<AttentionReason, string> = {
+    blocked: 'Заблокирована', overdue: 'Просрочен срок',
+    unassigned: 'Без исполнителя', help_request: 'Ждёт ответа руководителя',
+  };
 
   constructor() { void this.load(); }
 
@@ -41,12 +46,14 @@ export class AppComponent {
     this.error.set('');
     this.closeDetail();
     try {
-      const [context, projects] = await Promise.all([
+      const [context, projects, attention] = await Promise.all([
         this.api.request<Context>('/context'), this.api.request<Project[]>('/projects'),
+        this.api.request<AttentionItem[]>('/attention'),
       ]);
       if (generation !== this.generation) return;
       this.context.set(context);
       this.projects.set(projects);
+      this.attention.set(attention);
       const project = projects.find(p => p.id === this.project()?.id) ?? projects[0];
       if (project) await this.selectProject(project);
     } catch (error) {
@@ -61,6 +68,7 @@ export class AppComponent {
     this.project.set(null);
     this.projects.set([]);
     this.tasks.set([]);
+    this.attention.set([]);
     this.context.set(null);
     this.notice.set('');
     void this.load();
@@ -84,6 +92,22 @@ export class AppComponent {
     } finally {
       if (generation === this.generation) this.loading.set(false);
     }
+  }
+
+  async openAttention(item: AttentionItem): Promise<void> {
+    const target = this.projects().find(p => p.id === item.project_id);
+    if (!target) return;
+    if (this.project()?.id !== target.id) await this.selectProject(target);
+    await this.openTask(item);
+  }
+
+  async refreshAttention(): Promise<void> {
+    const generation = this.generation;
+    const userId = this.api.userId;
+    try {
+      const attention = await this.api.request<AttentionItem[]>('/attention');
+      if (generation === this.generation && userId === this.api.userId) this.attention.set(attention);
+    } catch { /* overview is auxiliary; keep the last known list */ }
   }
 
   filteredTasks(): Task[] {
@@ -152,6 +176,7 @@ export class AppComponent {
         };
         this.notice.set('Задача сохранена');
       }
+      void this.refreshAttention();
     } catch (error) { if (generation === this.detailGeneration) this.fail(error); }
     finally { this.saving.set(false); }
   }
@@ -169,6 +194,7 @@ export class AppComponent {
       this.detail.update(current => current ? { ...current, comments: [...current.comments, comment] } : current);
       this.comment = '';
       this.notice.set('Комментарий добавлен');
+      void this.refreshAttention();
     } catch (error) { if (generation === this.detailGeneration) this.fail(error); }
     finally { this.saving.set(false); }
   }
